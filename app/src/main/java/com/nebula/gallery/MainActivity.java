@@ -23,7 +23,7 @@ public class MainActivity extends Activity {
     private final java.util.concurrent.ExecutorService ocrWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private volatile boolean analyzing=false, stopAnalysis=false;
     private TextView analysisStatus;
-    private android.content.SharedPreferences results(){return getSharedPreferences("screenshot_ocr_v2",MODE_PRIVATE);}
+    private android.content.SharedPreferences results(){return getSharedPreferences("screenshot_ocr_v3",MODE_PRIVATE);}
     private String cacheKey(Item i){return i.uri+"|"+i.bytes+"|"+i.name+"|"+i.path;}
     private final java.util.concurrent.ExecutorService thumbs = java.util.concurrent.Executors.newFixedThreadPool(3);
     private final LruCache<String,Bitmap> cache = new LruCache<String,Bitmap>(24*1024*1024){protected int sizeOf(String k,Bitmap b){return b.getByteCount();}};
@@ -58,13 +58,31 @@ public class MainActivity extends Activity {
     private void open(Item i){try{Intent intent=new Intent(Intent.ACTION_VIEW);intent.setDataAndType(i.uri,i.video?"video/*":"image/*");intent.setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(intent);}catch(Exception e){Toast.makeText(this,"Не вдалося відкрити файл",Toast.LENGTH_SHORT).show();}}
     private void showGroup(String g){if(!g.equals(current)){selected.clear();mode=0;}current=g;layout(g);if(g.endsWith("(ймовірно)"))label(root,"Автоматичне припущення. Перевірте фото перед видаленням.");List<Item> list=new ArrayList<>(groups.getOrDefault(g,Collections.emptyList()));Collections.reverse(list);List<Item> visible=mode==0?list:filter(list,mode==2);button(root,"‹  Усі джерела",this::showHome);if(UNKNOWN.equals(g))button(root,"Розпізнати скриншоти",()->{if(!analyzing)startAnalysis();});label(root,list.size()+" файлів  •  "+size(list));LinearLayout tabs=new LinearLayout(this);root.addView(tabs);String[] names={"Усі","Фото","Відео"};for(int j=0;j<3;j++){final int m=j;TextView b=chip(names[j],()->{mode=m;selected.clear();showGroup(g);});if(mode==j)b.setBackground(gradient(0xff6656b8,0xff49417d,18));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),0,dp(2),dp(6));tabs.addView(b,lp);}selectionLabel=txt("",13,MUTED,false);root.addView(selectionLabel);Runnable refresh=()->selectionLabel.setText(selected.isEmpty()?"Утримуйте фото для вибору":"Вибрано: "+selected.size());refresh.run();button(root,"У кошик…",()->{List<Item> target=new ArrayList<>();for(Item i:visible)if(selected.isEmpty()||selected.contains(i.uri))target.add(i);if(g.endsWith("(ймовірно)")&&selected.isEmpty()){Toast.makeText(this,"Спочатку виберіть перевірені скриншоти",Toast.LENGTH_LONG).show();return;}confirm(target);});GridView grid=grid(3);BaseAdapter adapter=new BaseAdapter(){public int getCount(){return visible.size();}public Object getItem(int p){return visible.get(p);}public long getItemId(int p){return p;}public View getView(int p,View old,android.view.ViewGroup parent){FrameLayout tile;ImageView im;TextView badge;if(old==null){tile=new FrameLayout(MainActivity.this);tile.setLayoutParams(new AbsListView.LayoutParams(-1,dp(112)));im=image();tile.addView(im,new FrameLayout.LayoutParams(-1,-1));badge=txt("",12,INK,true);badge.setPadding(dp(6),dp(4),dp(6),dp(4));badge.setBackground(shape(0xcc10121b,10));FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.RIGHT);bp.setMargins(0,dp(4),dp(4),0);tile.addView(badge,bp);}else{tile=(FrameLayout)old;im=(ImageView)tile.getChildAt(0);badge=(TextView)tile.getChildAt(1);}Item i=visible.get(p);thumbnail(im,i);boolean checked=selected.contains(i.uri);badge.setText(checked?"✓":i.video?"▶":"");badge.setVisibility(checked||i.video?View.VISIBLE:View.GONE);im.setAlpha(checked?0.55f:1f);return tile;}};grid.setAdapter(adapter);if(!g.endsWith("(ймовірно)")){TextView selectAll=chip("Вибрати всі / скинути",()->{if(selected.size()==visible.size())selected.clear();else{selected.clear();for(Item i:visible)selected.add(i.uri);}adapter.notifyDataSetChanged();refresh.run();});root.addView(selectAll,root.indexOfChild(grid));}grid.setOnItemClickListener((p,v,pos,id)->{Item i=visible.get(pos);if(selected.isEmpty())open(i);else{if(!selected.add(i.uri))selected.remove(i.uri);adapter.notifyDataSetChanged();refresh.run();}});grid.setOnItemLongClickListener((p,v,pos,id)->{Item i=visible.get(pos);if(!selected.add(i.uri))selected.remove(i.uri);adapter.notifyDataSetChanged();refresh.run();return true;});}
     private static String recognizeSource(String raw){
-        String s=raw.toLowerCase(Locale.ROOT);
+        String s=raw==null?"":raw.toLowerCase(Locale.ROOT).replaceAll("\\s+"," ");
         // Prefer distinctive UI phrases. Generic chat language alone is insufficient.
-        boolean tg=s.contains("last seen recently")||s.contains("last seen within a week")||s.contains("last seen within a month")||s.contains("saved messages")||s.contains("expired photo")||s.contains("telegram premium")||s.contains("telegram stars")||s.contains("secret chat")||s.contains("zapisane wiadomości")||s.contains("zapisane wiadomosci")||s.contains("zarchiwizowane czaty")||s.contains("telegram premium")||s.contains("zapisane wiadomo")||s.contains("ostatnio widziany niedawno");
-        boolean wa=s.contains("messages and calls are end-to-end encrypted")||s.contains("whatsapp business")||s.contains("whatsapp calls");
-        boolean ig=s.contains("view story")&&s.contains("send message")||s.contains("instagram")&&(s.contains("reels")||s.contains("followers")||s.contains("following"));
+        boolean tg=s.contains("last seen recently")||s.contains("last seen within a week")||s.contains("last seen within a month")||s.contains("saved messages")||s.contains("expired photo")||s.contains("telegram premium")||s.contains("telegram stars")||s.contains("secret chat")||s.contains("zapisane wiadomości")||s.contains("zapisane wiadomosci")||s.contains("zarchiwizowane czaty")||s.contains("telegram premium")||s.contains("zapisane wiadomo")||s.contains("ostatnio widziany niedawno")||s.contains("messages enregistrés")||s.contains("messages enregistres")||s.contains("discussions archivées")||s.contains("photo expirée")||s.contains("збережені повідомлення")||s.contains("архівовані чати")||s.contains("був нещодавно")||s.contains("була нещодавно")||s.contains("секретний чат")||s.contains("избранное")||s.contains("сохранённые сообщения")||s.contains("сохраненные сообщения")||s.contains("был недавно")||s.contains("была недавно")||s.contains("секретный чат");
+        boolean wa=s.contains("messages and calls are end-to-end encrypted")||s.contains("whatsapp business")||s.contains("whatsapp calls")||s.contains("сквозным шифрованием")||s.contains("наскрізним шифруванням")||s.contains("chiffrés de bout en bout")||s.contains("szyfrowane od końca do końca");
+        boolean ig=s.contains("view story")&&s.contains("send message")||s.contains("instagram")&&(s.contains("reels")||s.contains("followers")||s.contains("following"))||s.contains("instagram")&&(s.contains("abonnés")||s.contains("підписники")||s.contains("подписчики")||s.contains("obserwujący"));
         int n=(tg?1:0)+(wa?1:0)+(ig?1:0);
         return n==1?(tg?"Telegram":wa?"WhatsApp":"Instagram"):"unknown";
+    }
+    private com.googlecode.tesseract.android.TessBaseAPI initMultilingual() throws java.io.IOException {
+        java.io.File dir=new java.io.File(getFilesDir(),"ocr-v1/tessdata");
+        if(!dir.isDirectory()&&!dir.mkdirs())throw new java.io.IOException("OCR data directory");
+        for(String lang:new String[]{"ukr","rus","eng","pol","fra"}){
+            String name=lang+".traineddata";java.io.File out=new java.io.File(dir,name);
+            if(!out.exists()||out.length()==0){
+                java.io.File tmp=new java.io.File(dir,name+".tmp");
+                try(java.io.InputStream in=getAssets().open("tessdata/"+name);java.io.OutputStream dest=new java.io.FileOutputStream(tmp)){
+                    byte[] buf=new byte[32768];int n;while((n=in.read(buf))!=-1)dest.write(buf,0,n);
+                }
+                if(!tmp.renameTo(out))throw new java.io.IOException("OCR model copy");
+            }
+        }
+        com.googlecode.tesseract.android.TessBaseAPI tess=new com.googlecode.tesseract.android.TessBaseAPI();
+        if(!tess.init(dir.getParentFile().getAbsolutePath(),"ukr+rus+eng+pol+fra",com.googlecode.tesseract.android.TessBaseAPI.OEM_LSTM_ONLY)){tess.recycle();throw new java.io.IOException("OCR initialization");}
+        tess.setPageSegMode(com.googlecode.tesseract.android.TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT);
+        return tess;
     }
     private void startAnalysis(){
         if(analyzing)return;
@@ -75,7 +93,9 @@ public class MainActivity extends Activity {
         ocrWorker.execute(()->{
             com.google.mlkit.vision.text.TextRecognizer recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
             int done=0, matched=0, errors=0;
+            com.googlecode.tesseract.android.TessBaseAPI tess=null;
             try{
+                tess=initMultilingual();
                 for(Item i:pending){
                     if(stopAnalysis||Thread.currentThread().isInterrupted())break;
                     Bitmap bitmap=null;
@@ -84,6 +104,7 @@ public class MainActivity extends Activity {
                         com.google.mlkit.vision.common.InputImage input=com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap,0);
                         String raw=com.google.android.gms.tasks.Tasks.await(recognizer.process(input)).getText();
                         String guess=recognizeSource(raw);
+                        if("unknown".equals(guess)){tess.setImage(bitmap);try{guess=recognizeSource(tess.getUTF8Text());}finally{tess.clear();}}
                         results().edit().putString(cacheKey(i),guess).apply();
                         if(!"unknown".equals(guess))matched++;
                     }catch(InterruptedException e){Thread.currentThread().interrupt();break;}catch(Exception e){errors++;}
@@ -91,7 +112,7 @@ public class MainActivity extends Activity {
                     done++;
                     if(done%10==0||done==pending.size()){final int d=done,m=matched,e=errors;runOnUiThread(()->{if(!isDestroyed()&&current==null&&analysisStatus!=null)analysisStatus.setText("Аналіз: "+d+"/"+pending.size()+" · знайдено "+m+" · помилки "+e);});}
                 }
-            }finally{recognizer.close();analyzing=false;final int d=done,m=matched,e=errors;runOnUiThread(()->{if(!isDestroyed()){Toast.makeText(this,"Перевірено "+d+", збігів "+m+", помилок "+e,Toast.LENGTH_LONG).show();scan();}});}
+            }catch(Exception e){errors++;runOnUiThread(()->{if(!isDestroyed())Toast.makeText(this,"Не вдалося запустити багатомовний OCR",Toast.LENGTH_LONG).show();});}finally{if(tess!=null)tess.recycle();recognizer.close();analyzing=false;final int d=done,m=matched,e=errors;runOnUiThread(()->{if(!isDestroyed()){Toast.makeText(this,"Перевірено "+d+", збігів "+m+", помилок "+e,Toast.LENGTH_LONG).show();scan();}});}
         });
     }
     private List<Item> filter(List<Item> l,boolean v){List<Item> a=new ArrayList<>();for(Item i:l)if(i.video==v)a.add(i);return a;}
