@@ -1,0 +1,37 @@
+package com.nebula.gallery;
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.*;
+import android.provider.MediaStore;
+import android.widget.*;
+import java.util.*;
+
+public class MainActivity extends Activity {
+    private LinearLayout root; private final Map<String,List<Item>> groups = new TreeMap<>();
+    private final java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private int generation; private String current = null;
+    static class Item { final Uri uri; final String name, path; final long bytes; final boolean video; Item(Uri u,String n,String p,long b,boolean v){uri=u;name=n;path=p;bytes=b;video=v;} }
+    @Override public void onCreate(Bundle b){super.onCreate(b); showHome(); requestAccess();}
+    @Override protected void onResume(){super.onResume(); scan();}
+    @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
+    private void requestAccess(){ if(Build.VERSION.SDK_INT>=33){ if(checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO)!=PackageManager.PERMISSION_GRANTED){ if(Build.VERSION.SDK_INT>=34)requestPermissions(new String[]{Manifest.permission.READ_MEDIA_IMAGES,Manifest.permission.READ_MEDIA_VIDEO,Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED},1);else requestPermissions(new String[]{Manifest.permission.READ_MEDIA_IMAGES,Manifest.permission.READ_MEDIA_VIDEO},1); }}else if(checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE},1); }
+    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);scan();}
+    private static String classify(String path,String owner,String name){String p=("/"+path).toLowerCase(Locale.ROOT), o=owner.toLowerCase(Locale.ROOT), n=name.toLowerCase(Locale.ROOT);boolean screen=p.contains("/screenshots/")||p.contains("/screenshot/")||n.startsWith("screenshot");if(screen)return "Скриншоти — джерело невідоме"; if(o.equals("org.telegram.messenger")||o.startsWith("org.telegram.messenger.")||p.contains("/telegram/")||p.contains("/telegram images/")||p.contains("/telegram video/")||p.contains("/android/media/org.telegram.messenger"))return "Telegram";if(o.equals("com.whatsapp")||o.equals("com.whatsapp.w4b")||p.contains("/whatsapp/"))return "WhatsApp";if(o.equals("com.instagram.android")||p.contains("/instagram/"))return "Instagram";if(p.contains("/dcim/camera/"))return "Камера";if(o.equals("com.android.chrome"))return "Chrome";if(p.contains("/download/"))return "Завантаження — джерело невідоме";return "Інші / невідомі";}
+    private void scan(){ final int token=++generation;worker.execute(()->{Map<String,List<Item>> result=new TreeMap<>();String error=null;try{for(String volume:MediaStore.getExternalVolumeNames(this)){read(MediaStore.Images.Media.getContentUri(volume),false,result);read(MediaStore.Video.Media.getContentUri(volume),true,result);}}catch(Exception e){error="Не вдалося прочитати всі файли: "+e.getClass().getSimpleName();}final String msg=error;runOnUiThread(()->{if(isDestroyed()||token!=generation)return;groups.clear();groups.putAll(result);if(current==null)showHome();else showGroup(current);if(msg!=null)Toast.makeText(this,msg,Toast.LENGTH_LONG).show();});});}
+    private void read(Uri base,boolean video,Map<String,List<Item>> result){String[] columns={"_id","_display_name","relative_path","_size","owner_package_name"};Cursor c;try{c=getContentResolver().query(base,columns,null,null,null);}catch(IllegalArgumentException e){c=getContentResolver().query(base,Arrays.copyOf(columns,4),null,null,null);}if(c==null)return;try(Cursor q=c){while(q.moveToNext()){String name=Objects.toString(q.getString(1),""),path=Objects.toString(q.getString(2),""),owner=q.getColumnCount()>4?Objects.toString(q.getString(4),""):"";Item item=new Item(ContentUris.withAppendedId(base,q.getLong(0)),name,path,q.getLong(3),video);result.computeIfAbsent(classify(path,owner,name),k->new ArrayList<>()).add(item);}}}
+    private void layout(String title){root=new LinearLayout(this);root.setOrientation(1);root.setPadding(24,24,24,24);setContentView(root);TextView t=new TextView(this);t.setText(title);t.setTextSize(26);root.addView(t);}
+    private void label(LinearLayout l,String s){TextView t=new TextView(this);t.setText(s);t.setPadding(0,12,0,12);l.addView(t);}
+    private void button(LinearLayout l,String s,Runnable r){Button b=new Button(this);b.setText(s);b.setOnClickListener(v->r.run());l.addView(b);}
+    private LinearLayout scroll(){ScrollView s=new ScrollView(this);LinearLayout l=new LinearLayout(this);l.setOrientation(1);s.addView(l);root.addView(s,new LinearLayout.LayoutParams(-1,0,1));return l;}
+    private String size(List<Item> list){long bytes=0;for(Item i:list)bytes+=Math.max(0,i.bytes);return android.text.format.Formatter.formatFileSize(this,bytes);}
+    private void showHome(){current=null;layout("Nebula Gallery");label(root,"Локальні фото та відео • групування за доступними метаданими");button(root,"Дозволи / оновити",()->{requestAccess();scan();});LinearLayout l=scroll();for(String g:groups.keySet()){List<Item> a=groups.get(g);button(l,g+" · "+a.size()+" · "+size(a),()->showGroup(g));}if(groups.isEmpty())label(l,"Немає доступних медіафайлів. Перевірте дозволи.");}
+    private void showGroup(String g){current=g;layout(g);List<Item> list=new ArrayList<>(groups.getOrDefault(g,Collections.emptyList()));button(root,"Назад",this::showHome);label(root,list.size()+" файлів · "+size(list)+". Перевірте список перед переміщенням у кошик.");button(root,"У кошик: усі",()->confirm(list));button(root,"У кошик: лише фото",()->confirm(filter(list,false)));button(root,"У кошик: лише відео",()->confirm(filter(list,true)));LinearLayout l=scroll();for(Item i:list){button(l,(i.video?"Відео: ":"Фото: ")+i.name+"\n"+i.path,()->{try{Intent intent=new Intent(Intent.ACTION_VIEW,i.uri);intent.setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(intent);}catch(Exception e){Toast.makeText(this,"Не вдалося відкрити файл",Toast.LENGTH_SHORT).show();}});}}
+    private List<Item> filter(List<Item> l,boolean v){List<Item> a=new ArrayList<>();for(Item i:l)if(i.video==v)a.add(i);return a;}
+    private void confirm(List<Item> list){if(list.isEmpty())return;new AlertDialog.Builder(this).setTitle("Перемістити в кошик?").setMessage(list.size()+" файлів · "+size(list)+". Android попросить підтвердження. Серверні повідомлення не змінюються.").setNegativeButton("Скасувати",null).setPositiveButton("Продовжити",(d,w)->{try{ArrayList<Uri> uris=new ArrayList<>();for(Item i:list)uris.add(i.uri);if(uris.size()>1000){Toast.makeText(this,"Понад 1000 файлів: виберіть меншу категорію",Toast.LENGTH_LONG).show();return;}PendingIntent p=MediaStore.createTrashRequest(getContentResolver(),uris,true);startIntentSenderForResult(p.getIntentSender(),2,null,0,0,0);}catch(Exception e){Toast.makeText(this,"Помилка: "+e.getClass().getSimpleName(),Toast.LENGTH_LONG).show();}}).show();}
+    @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==2)scan();}
+    @Override public void onBackPressed(){if(current!=null)showHome();else super.onBackPressed();}
+}
