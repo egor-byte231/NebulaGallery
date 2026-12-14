@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' }
 android { namespace 'com.nebula.gallery'; compileSdk 35
- defaultConfig { applicationId 'com.nebula.gallery'; minSdk 30; targetSdk 34; versionCode 4; versionName '0.4' }
+ defaultConfig { applicationId 'com.nebula.gallery'; minSdk 30; targetSdk 34; versionCode 5; versionName '0.5' }
 }
 
-dependencies { implementation 'com.google.mlkit:text-recognition:16.0.1' }
+dependencies { implementation 'com.google.mlkit:text-recognition:16.0.1'; implementation 'com.github.adaptech-cz.Tesseract4Android:tesseract4android:4.8.0' }
