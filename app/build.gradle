@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' }
 android { namespace 'com.nebula.gallery'; compileSdk 35
- defaultConfig { applicationId 'com.nebula.gallery'; minSdk 30; targetSdk 34; versionCode 3; versionName '0.3' }
+ defaultConfig { applicationId 'com.nebula.gallery'; minSdk 30; targetSdk 34; versionCode 4; versionName '0.4' }
 }
 
 dependencies { implementation 'com.google.mlkit:text-recognition:16.0.1' }
